@@ -895,6 +895,38 @@ mod tests {
     }
 
     #[test]
+    fn hashes_and_streams_md5_and_sha_across_block_boundaries() {
+        let bytes = vec![b'a'; 1_000_000];
+        let cases = [
+            (HashAlgorithm::Md5, "7707d6ae4e027c70eea2a935c2296f21"),
+            (
+                HashAlgorithm::Sha1,
+                "34aa973cd4c4daa4f61eeb2bdbad27316534016f",
+            ),
+            (
+                HashAlgorithm::Sha256,
+                "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0",
+            ),
+            (
+                HashAlgorithm::Sha384,
+                "9d0e1809716474cb086e834e310a4a1ced149e9c00f248527972cec5704c2a5b07b8b3dc38ecc4ebae97ddd87f3d8985",
+            ),
+            (
+                HashAlgorithm::Sha512,
+                "e718483d0ce769644e2e42c7bc15b4638e1f98b13b2044285632a803afa973ebde0ff244877ea60a4cb0432ce577c31beb009c5c2c49aa2e4eadb217ad8cc09b",
+            ),
+        ];
+        for (algorithm, expected) in cases {
+            assert_eq!(hash_bytes(algorithm, &bytes), expected);
+            let mut hasher = StreamingHasher::new(algorithm);
+            for chunk in bytes.chunks(127) {
+                hasher.update(chunk);
+            }
+            assert_eq!(hasher.finalize(), expected);
+        }
+    }
+
+    #[test]
     fn hashes_with_sha256() {
         assert_eq!(
             hash_bytes(HashAlgorithm::Sha256, b"abc"),

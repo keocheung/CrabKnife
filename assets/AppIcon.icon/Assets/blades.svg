@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bladeMetalL" x1="0.15" y1="0.0" x2="0.85" y2="1.0">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="50%" stop-color="#EAEFF5"/>
+      <stop offset="100%" stop-color="#C8D0DC"/>
+    </linearGradient>
+    <linearGradient id="bladeMetalR" x1="0.85" y1="0.0" x2="0.15" y2="1.0">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="50%" stop-color="#EAEFF5"/>
+      <stop offset="100%" stop-color="#C8D0DC"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Left curved pocketknife blade / crab pincer (tucked cleanly behind handle) -->
+  <path fill="url(#bladeMetalL)" fill-rule="evenodd" d="
+    M 244 624
+    C 188 498, 190 344, 314 248
+    C 358 214, 412 204, 444 212
+    C 451 214, 453 221, 447 227
+    C 386 284, 344 362, 354 450
+    C 360 502, 376 556, 392 624
+    Z
+    M 263 406
+    C 270 370, 286 338, 309 314
+    C 314 309, 322 314, 318 321
+    C 299 345, 286 375, 280 408
+    C 278 416, 261 414, 263 406
+    Z
+  "/>
+
+  <!-- Right curved pocketknife blade / crab pincer (exact mirror across x = 512) -->
+  <path fill="url(#bladeMetalR)" fill-rule="evenodd" d="
+    M 780 624
+    C 836 498, 834 344, 710 248
+    C 666 214, 612 204, 580 212
+    C 573 214, 571 221, 577 227
+    C 638 284, 680 362, 670 450
+    C 664 502, 648 556, 632 624
+    Z
+    M 761 406
+    C 754 370, 738 338, 715 314
+    C 710 309, 702 314, 706 321
+    C 725 345, 738 375, 744 408
+    C 746 416, 763 414, 761 406
+    Z
+  "/>
+</svg>

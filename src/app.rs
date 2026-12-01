@@ -3,8 +3,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div,
+    IntoElement, KeyBinding, Menu, MenuItem, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowBounds, actions, div,
     prelude::FluentBuilder as _, px,
 };
 
@@ -19,14 +19,31 @@ use crate::views::radix::RadixView;
 use crate::views::regex::RegexView;
 use crate::views::settings::SettingsView;
 
-actions!(crab_knife, [ToggleQuickSwitch, CloseQuickSwitch]);
+actions!(
+    crab_knife,
+    [Quit, CloseWindow, ToggleQuickSwitch, CloseQuickSwitch]
+);
 
-pub fn bind_keys(cx: &mut App) {
-    cx.bind_keys([
+pub fn init_app(cx: &mut App) {
+    cx.on_action(|_: &Quit, cx| cx.quit());
+
+    let mut bindings = vec![
         KeyBinding::new("cmd-k", ToggleQuickSwitch, None),
         KeyBinding::new("ctrl-k", ToggleQuickSwitch, None),
         KeyBinding::new("escape", CloseQuickSwitch, None),
-    ]);
+    ];
+
+    #[cfg(target_os = "macos")]
+    {
+        bindings.push(KeyBinding::new("cmd-q", Quit, None));
+        bindings.push(KeyBinding::new("cmd-w", CloseWindow, None));
+        cx.set_menus([
+            Menu::new("CrabKnife").items([MenuItem::action("Quit CrabKnife", Quit)]),
+            Menu::new("Window").items([MenuItem::action("Close Window", CloseWindow)]),
+        ]);
+    }
+
+    cx.bind_keys(bindings);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -147,6 +164,10 @@ impl CrabKnifeApp {
             },
         );
 
+        let bounds_sub = cx.observe_window_bounds(window, |this, window, cx| {
+            this.save_window_geometry(window, cx);
+        });
+
         let regex = cx.new(|cx| RegexView::new(window, cx));
         let hex = cx.new(|cx| HexView::new(window, cx));
         let base64 = cx.new(|cx| Base64View::new(window, cx));
@@ -171,18 +192,29 @@ impl CrabKnifeApp {
             password,
             qr,
             settings: settings_view,
-            _subscriptions: vec![sub],
+            _subscriptions: vec![sub, bounds_sub],
         }
     }
 
-    pub fn save_window_geometry(&self, window: &Window, cx: &App) {
-        let bounds = window.bounds();
-        let mut settings = self.settings.read(cx).settings().clone();
-        settings.set_window_geometry(
-            [f32::from(bounds.origin.x), f32::from(bounds.origin.y)],
-            [f32::from(bounds.size.width), f32::from(bounds.size.height)],
-        );
-        settings.save();
+    pub fn save_window_geometry(&self, window: &Window, cx: &mut Context<Self>) {
+        let bounds = match window.window_bounds() {
+            WindowBounds::Windowed(bounds) | WindowBounds::Maximized(bounds) => bounds,
+            WindowBounds::Fullscreen(_) => return,
+        };
+        let width = f32::from(bounds.size.width);
+        let height = f32::from(bounds.size.height);
+        if !width.is_finite() || !height.is_finite() || width < 100.0 || height < 100.0 {
+            return;
+        }
+        let x = f32::from(bounds.origin.x);
+        let y = f32::from(bounds.origin.y);
+        if !x.is_finite() || !y.is_finite() {
+            return;
+        }
+        let display_id = window.display(cx).map(|display| u64::from(display.id()));
+        self.settings.update(cx, |s, _| {
+            s.update_window_geometry(display_id, [x, y], [width, height]);
+        });
     }
 
     fn filtered_tools(&self, cx: &App) -> Vec<Tool> {
@@ -506,6 +538,10 @@ impl Render for CrabKnifeApp {
             }))
             .on_action(cx.listener(|this, _: &CloseQuickSwitch, window, cx| {
                 this.close_quick_switch(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
+                this.save_window_geometry(window, cx);
+                window.remove_window();
             }))
             .size_full()
             .relative()

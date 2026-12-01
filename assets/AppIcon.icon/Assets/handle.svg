@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="handleFill" x1="0.5" y1="0.0" x2="0.5" y2="1.0">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#F0F2F6"/>
+    </linearGradient>
+  </defs>
+
+  <!--
+    Swiss Army Knife capsule handle with evenodd cutouts for:
+    1. Left & right precision pivot rivets (r = 21)
+    2. Centered minimalist developer < > emblem
+  -->
+  <path fill="url(#handleFill)" fill-rule="evenodd" d="
+    M 316 566
+    L 708 566
+    A 108 108 0 0 1 708 782
+    L 316 782
+    A 108 108 0 0 1 316 566
+    Z
+
+    M 316 653
+    A 21 21 0 1 0 316 695
+    A 21 21 0 1 0 316 653
+    Z
+
+    M 708 653
+    A 21 21 0 1 0 708 695
+    A 21 21 0 1 0 708 653
+    Z
+
+    M 484 628
+    C 489 633, 489 642, 484 647
+    L 457 674
+    L 484 701
+    C 489 706, 489 715, 484 720
+    C 479 725, 470 725, 465 720
+    L 428 683
+    C 423 678, 423 670, 428 665
+    L 465 628
+    C 470 623, 479 623, 484 628
+    Z
+
+    M 540 628
+    C 545 623, 554 623, 559 628
+    L 596 665
+    C 601 670, 601 678, 596 683
+    L 559 720
+    C 554 725, 545 725, 540 720
+    C 535 715, 535 706, 540 701
+    L 567 674
+    L 540 647
+    C 535 642, 535 633, 540 628
+    Z
+  "/>
+</svg>

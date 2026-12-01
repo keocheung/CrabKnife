@@ -49,6 +49,7 @@ pub struct Settings {
     pub editor_font: Option<String>,
     pub ui_font_size: f32,
     pub editor_font_size: f32,
+    pub window_display_id: Option<u64>,
     pub window_x: Option<f32>,
     pub window_y: Option<f32>,
     pub window_width: Option<f32>,
@@ -63,6 +64,7 @@ impl Default for Settings {
             editor_font: None,
             ui_font_size: 14.0,
             editor_font_size: 14.0,
+            window_display_id: None,
             window_x: None,
             window_y: None,
             window_width: None,
@@ -108,6 +110,7 @@ impl Settings {
         if let Some(size) = load_font_size(&config, "editor_font_size") {
             settings.editor_font_size = size;
         }
+        settings.window_display_id = load_u64(&config, "window_display_id");
         settings.window_x = load_f32(&config, "window_x");
         settings.window_y = load_f32(&config, "window_y");
         settings.window_width = load_f32(&config, "window_width");
@@ -127,6 +130,11 @@ impl Settings {
         }
         config["ui_font_size"] = value(self.ui_font_size as f64);
         config["editor_font_size"] = value(self.editor_font_size as f64);
+        if let Some(display_id) = self.window_display_id {
+            if let Ok(display_id) = i64::try_from(display_id) {
+                config["window_display_id"] = value(display_id);
+            }
+        }
         if let Some(x) = self.window_x {
             config["window_x"] = value(x as f64);
         }
@@ -143,6 +151,10 @@ impl Settings {
         save_config_string(&config.to_string());
     }
 
+    pub fn window_display_id(&self) -> Option<u64> {
+        self.window_display_id
+    }
+
     pub fn window_position(&self) -> Option<[f32; 2]> {
         Some([self.window_x?, self.window_y?])
     }
@@ -151,7 +163,8 @@ impl Settings {
         Some([self.window_width?, self.window_height?])
     }
 
-    pub fn set_window_geometry(&mut self, pos: [f32; 2], size: [f32; 2]) {
+    pub fn set_window_geometry(&mut self, display_id: Option<u64>, pos: [f32; 2], size: [f32; 2]) {
+        self.window_display_id = display_id;
         self.window_x = Some(pos[0]);
         self.window_y = Some(pos[1]);
         self.window_width = Some(size[0]);
@@ -245,6 +258,11 @@ fn save_config_string(contents: &str) {
         let _ = std::fs::create_dir_all(parent);
     }
     let _ = std::fs::write(path, contents);
+}
+
+fn load_u64(config: &DocumentMut, key: &str) -> Option<u64> {
+    let value = config.get(key)?.as_integer()?;
+    u64::try_from(value).ok()
 }
 
 fn load_f32(config: &DocumentMut, key: &str) -> Option<f32> {

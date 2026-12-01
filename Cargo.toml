@@ -1,6 +1,6 @@
 [package]
 name = "crab-knife"
-version = "1.2.1"
+version = "2.0.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 
@@ -31,5 +31,6 @@ opt-level = 3
 [package.metadata.packager]
 productName = "CrabKnife"
 identifier = "moe.keo.crabknife"
+icons = ["assets/AppIcon.icns", "assets/AppIcon.png"]
 formats = ["wix", "dmg"]
 before-packaging-command = "cargo build --release"

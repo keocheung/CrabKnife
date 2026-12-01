@@ -118,8 +118,26 @@ impl SettingsView {
         }
     }
 
-    pub fn settings(&self) -> &Settings {
-        &self.settings
+    pub fn update_window_geometry(
+        &mut self,
+        display_id: Option<u64>,
+        pos: [f32; 2],
+        size: [f32; 2],
+    ) {
+        let same_display = self.settings.window_display_id() == display_id;
+        let same_pos = self
+            .settings
+            .window_position()
+            .is_some_and(|p| (p[0] - pos[0]).abs() < 0.5 && (p[1] - pos[1]).abs() < 0.5);
+        let same_size = self
+            .settings
+            .window_size()
+            .is_some_and(|s| (s[0] - size[0]).abs() < 0.5 && (s[1] - size[1]).abs() < 0.5);
+        if same_display && same_pos && same_size {
+            return;
+        }
+        self.settings.set_window_geometry(display_id, pos, size);
+        self.settings.save();
     }
 
     pub fn set_theme(

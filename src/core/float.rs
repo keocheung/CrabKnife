@@ -1,178 +1,38 @@
-use eframe::egui::{self, RichText, TextEdit, TextStyle, Ui};
-
-use crate::ui::panel;
-
-pub(crate) struct FloatTool {
-    decimal_text: String,
-    hex_text: String,
-    binary_text: String,
-    precision: FloatPrecision,
-    endian: Endian,
-    error: Option<String>,
-}
-
-impl Default for FloatTool {
-    fn default() -> Self {
-        let decimal_text = "3.1415926".to_owned();
-        let precision = FloatPrecision::Single;
-        let endian = Endian::Big;
-        let encoded = encode_decimal_text(&decimal_text, precision, endian)
-            .expect("default floating-point value should encode");
-
-        Self {
-            decimal_text,
-            hex_text: encoded.hex,
-            binary_text: encoded.binary,
-            precision,
-            endian,
-            error: None,
-        }
-    }
-}
-
-impl FloatTool {
-    pub(crate) fn ui(&mut self, ui: &mut Ui) {
-        let mut settings_changed = false;
-
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.set_width((ui.available_width() * 0.68).max(520.0));
-
-                panel(ui, "Decimal", |ui| {
-                    let response = ui.add(
-                        TextEdit::singleline(&mut self.decimal_text)
-                            .font(TextStyle::Monospace)
-                            .desired_width(f32::INFINITY)
-                            .hint_text("Type a decimal floating-point value"),
-                    );
-
-                    if response.changed() {
-                        self.update_from_decimal();
-                    }
-                });
-
-                ui.add_space(14.0);
-                panel(ui, "Hex Encoding", |ui| {
-                    let response = ui.add(
-                        TextEdit::singleline(&mut self.hex_text)
-                            .font(TextStyle::Monospace)
-                            .desired_width(f32::INFINITY)
-                            .hint_text("Type IEEE 754 bits as hex"),
-                    );
-
-                    if response.changed() {
-                        self.update_from_hex();
-                    }
-                });
-
-                ui.add_space(14.0);
-                panel(ui, "Binary Encoding", |ui| {
-                    let response = ui.add(
-                        TextEdit::multiline(&mut self.binary_text)
-                            .font(TextStyle::Monospace)
-                            .desired_rows(3)
-                            .desired_width(f32::INFINITY)
-                            .hint_text("Type IEEE 754 bits as binary"),
-                    );
-
-                    if response.changed() {
-                        self.update_from_binary();
-                    }
-                });
-
-                ui.add_space(8.0);
-                if let Some(error) = &self.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                } else {
-                    ui.label(
-                        RichText::new(format!(
-                            "{} IEEE 754 encoding, {} bit(s), {}.",
-                            self.precision.label(),
-                            self.precision.bits(),
-                            self.endian.label()
-                        ))
-                        .color(ui.visuals().weak_text_color()),
-                    );
-                }
-            });
-
-            ui.add_space(14.0);
-            ui.vertical(|ui| {
-                panel(ui, "Format", |ui| {
-                    settings_changed |= precision_picker(ui, &mut self.precision);
-                    ui.add_space(10.0);
-                    settings_changed |= endian_picker(ui, &mut self.endian);
-                });
-            });
-        });
-
-        if settings_changed {
-            self.update_from_decimal();
-        }
-    }
-
-    fn update_from_decimal(&mut self) {
-        match encode_decimal_text(&self.decimal_text, self.precision, self.endian) {
-            Ok(encoded) => {
-                self.hex_text = encoded.hex;
-                self.binary_text = encoded.binary;
-                self.error = None;
-            }
-            Err(error) => self.error = Some(error),
-        }
-    }
-
-    fn update_from_hex(&mut self) {
-        match decode_hex_text(&self.hex_text, self.precision, self.endian) {
-            Ok(decoded) => {
-                self.decimal_text = decoded.decimal;
-                self.binary_text = decoded.binary;
-                self.error = None;
-            }
-            Err(error) => self.error = Some(error),
-        }
-    }
-
-    fn update_from_binary(&mut self) {
-        match decode_binary_text(&self.binary_text, self.precision, self.endian) {
-            Ok(decoded) => {
-                self.decimal_text = decoded.decimal;
-                self.hex_text = decoded.hex;
-                self.error = None;
-            }
-            Err(error) => self.error = Some(error),
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Endian {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Endian {
     Big,
     Little,
 }
 
 impl Endian {
-    const ALL: [Self; 2] = [Self::Big, Self::Little];
+    pub const ALL: [Self; 2] = [Self::Big, Self::Little];
 
-    fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Self::Big => "Big-endian",
             Self::Little => "Little-endian",
         }
     }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::Big => "BE",
+            Self::Little => "LE",
+        }
+    }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum FloatPrecision {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FloatPrecision {
     Half,
     Single,
     Double,
 }
 
 impl FloatPrecision {
-    const ALL: [Self; 3] = [Self::Half, Self::Single, Self::Double];
+    pub const ALL: [Self; 3] = [Self::Half, Self::Single, Self::Double];
 
-    fn bits(self) -> usize {
+    pub fn bits(self) -> usize {
         match self {
             Self::Half => 16,
             Self::Single => 32,
@@ -180,54 +40,50 @@ impl FloatPrecision {
         }
     }
 
-    fn hex_digits(self) -> usize {
+    pub fn hex_digits(self) -> usize {
         self.bits() / 4
     }
 
-    fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Half => "Half precision (binary16)",
-            Self::Single => "Single precision (binary32)",
-            Self::Double => "Double precision (binary64)",
+            Self::Half => "Half (f16)",
+            Self::Single => "Single (f32)",
+            Self::Double => "Double (f64)",
         }
     }
 }
 
-fn precision_picker(ui: &mut Ui, selected_precision: &mut FloatPrecision) -> bool {
-    let mut changed = false;
-
-    ui.label("Precision");
-    egui::ComboBox::from_id_salt("float-precision")
-        .selected_text(selected_precision.label())
-        .show_ui(ui, |ui| {
-            for precision in FloatPrecision::ALL {
-                changed |= ui
-                    .selectable_value(selected_precision, precision, precision.label())
-                    .changed();
-            }
-        });
-
-    changed
+pub struct EncodedTexts {
+    pub hex: String,
+    pub binary: String,
 }
 
-fn endian_picker(ui: &mut Ui, selected_endian: &mut Endian) -> bool {
-    let mut changed = false;
-
-    ui.label("Byte order");
-    egui::ComboBox::from_id_salt("float-endian")
-        .selected_text(selected_endian.label())
-        .show_ui(ui, |ui| {
-            for endian in Endian::ALL {
-                changed |= ui
-                    .selectable_value(selected_endian, endian, endian.label())
-                    .changed();
-            }
-        });
-
-    changed
+impl EncodedTexts {
+    fn from_bits(bits: u64, precision: FloatPrecision, endian: Endian) -> Self {
+        Self {
+            hex: format_hex_bits(bits, precision, endian),
+            binary: format_binary_bits(bits, precision, endian),
+        }
+    }
 }
 
-fn encode_decimal_text(
+pub struct DecodedTexts {
+    pub decimal: String,
+    pub hex: String,
+    pub binary: String,
+}
+
+impl DecodedTexts {
+    fn from_bits(bits: u64, precision: FloatPrecision, endian: Endian) -> Self {
+        Self {
+            decimal: format_decimal(bits_to_decimal(bits, precision), precision),
+            hex: format_hex_bits(bits, precision, endian),
+            binary: format_binary_bits(bits, precision, endian),
+        }
+    }
+}
+
+pub fn encode_decimal_text(
     decimal_text: &str,
     precision: FloatPrecision,
     endian: Endian,
@@ -240,7 +96,7 @@ fn encode_decimal_text(
     ))
 }
 
-fn decode_hex_text(
+pub fn decode_hex_text(
     hex_text: &str,
     precision: FloatPrecision,
     endian: Endian,
@@ -249,43 +105,13 @@ fn decode_hex_text(
     Ok(DecodedTexts::from_bits(bits, precision, endian))
 }
 
-fn decode_binary_text(
+pub fn decode_binary_text(
     binary_text: &str,
     precision: FloatPrecision,
     endian: Endian,
 ) -> Result<DecodedTexts, String> {
     let bits = parse_binary_bits(binary_text, precision, endian)?;
     Ok(DecodedTexts::from_bits(bits, precision, endian))
-}
-
-struct EncodedTexts {
-    hex: String,
-    binary: String,
-}
-
-impl EncodedTexts {
-    fn from_bits(bits: u64, precision: FloatPrecision, endian: Endian) -> Self {
-        Self {
-            hex: format_hex_bits(bits, precision, endian),
-            binary: format_binary_bits(bits, precision, endian),
-        }
-    }
-}
-
-struct DecodedTexts {
-    decimal: String,
-    hex: String,
-    binary: String,
-}
-
-impl DecodedTexts {
-    fn from_bits(bits: u64, precision: FloatPrecision, endian: Endian) -> Self {
-        Self {
-            decimal: format_decimal(bits_to_decimal(bits, precision), precision),
-            hex: format_hex_bits(bits, precision, endian),
-            binary: format_binary_bits(bits, precision, endian),
-        }
-    }
 }
 
 fn parse_decimal(decimal_text: &str) -> Result<f64, String> {

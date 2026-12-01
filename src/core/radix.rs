@@ -1,184 +1,7 @@
-use eframe::egui::{self, RichText, TextEdit, TextStyle, Ui};
+use crate::core::float::Endian;
 
-use crate::ui::panel;
-
-pub(crate) struct RadixTool {
-    signed_text: String,
-    hex_text: String,
-    octal_text: String,
-    binary_text: String,
-    width: IntegerWidth,
-    endian: Endian,
-    error: Option<String>,
-}
-
-impl Default for RadixTool {
-    fn default() -> Self {
-        let signed_text = "-20".to_owned();
-        let width = IntegerWidth::Bits16;
-        let endian = Endian::Big;
-        let encoded = encode_signed_text(&signed_text, width, endian)
-            .expect("default signed integer should encode");
-
-        Self {
-            signed_text,
-            hex_text: encoded.hex,
-            octal_text: encoded.octal,
-            binary_text: encoded.binary,
-            width,
-            endian,
-            error: None,
-        }
-    }
-}
-
-impl RadixTool {
-    pub(crate) fn ui(&mut self, ui: &mut Ui) {
-        let mut settings_changed = false;
-
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.set_width((ui.available_width() * 0.68).max(520.0));
-
-                panel(ui, "Signed Decimal", |ui| {
-                    let response = ui.add(
-                        TextEdit::singleline(&mut self.signed_text)
-                            .font(TextStyle::Monospace)
-                            .desired_width(f32::INFINITY)
-                            .hint_text("Type a signed decimal integer"),
-                    );
-
-                    if response.changed() {
-                        self.update_from_signed();
-                    }
-                });
-
-                ui.add_space(14.0);
-                panel(ui, "Hex Bytes", |ui| {
-                    let response = ui.add(
-                        TextEdit::multiline(&mut self.hex_text)
-                            .font(TextStyle::Monospace)
-                            .desired_rows(4)
-                            .desired_width(f32::INFINITY)
-                            .hint_text("Type bytes, for example FF EC"),
-                    );
-
-                    if response.changed() {
-                        self.update_from_hex();
-                    }
-                });
-
-                ui.add_space(14.0);
-                panel(ui, "Octal Bytes", |ui| {
-                    let response = ui.add(
-                        TextEdit::multiline(&mut self.octal_text)
-                            .font(TextStyle::Monospace)
-                            .desired_rows(4)
-                            .desired_width(f32::INFINITY)
-                            .hint_text("Type octal bytes, for example 377 354"),
-                    );
-
-                    if response.changed() {
-                        self.update_from_octal();
-                    }
-                });
-
-                ui.add_space(14.0);
-                panel(ui, "Binary", |ui| {
-                    let response = ui.add(
-                        TextEdit::multiline(&mut self.binary_text)
-                            .font(TextStyle::Monospace)
-                            .desired_rows(4)
-                            .desired_width(f32::INFINITY)
-                            .hint_text("Type bits, for example 1111 1111 1110 1100"),
-                    );
-
-                    if response.changed() {
-                        self.update_from_binary();
-                    }
-                });
-
-                ui.add_space(8.0);
-                if let Some(error) = &self.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                } else {
-                    ui.label(
-                        RichText::new(format!(
-                            "{} byte(s), signed two's-complement, {}.",
-                            self.width.byte_len(),
-                            self.endian.label()
-                        ))
-                        .color(ui.visuals().weak_text_color()),
-                    );
-                }
-            });
-
-            ui.add_space(14.0);
-            ui.vertical(|ui| {
-                panel(ui, "Format", |ui| {
-                    settings_changed |= width_picker(ui, &mut self.width);
-                    ui.add_space(10.0);
-                    settings_changed |= endian_picker(ui, &mut self.endian);
-                });
-            });
-        });
-
-        if settings_changed {
-            self.update_from_signed();
-        }
-    }
-
-    fn update_from_signed(&mut self) {
-        match encode_signed_text(&self.signed_text, self.width, self.endian) {
-            Ok(encoded) => {
-                self.hex_text = encoded.hex;
-                self.octal_text = encoded.octal;
-                self.binary_text = encoded.binary;
-                self.error = None;
-            }
-            Err(error) => self.error = Some(error),
-        }
-    }
-
-    fn update_from_hex(&mut self) {
-        match decode_hex_text(&self.hex_text, self.width, self.endian) {
-            Ok(decoded) => {
-                self.signed_text = decoded.signed;
-                self.octal_text = decoded.octal;
-                self.binary_text = decoded.binary;
-                self.error = None;
-            }
-            Err(error) => self.error = Some(error),
-        }
-    }
-
-    fn update_from_octal(&mut self) {
-        match decode_octal_text(&self.octal_text, self.width, self.endian) {
-            Ok(decoded) => {
-                self.signed_text = decoded.signed;
-                self.hex_text = decoded.hex;
-                self.binary_text = decoded.binary;
-                self.error = None;
-            }
-            Err(error) => self.error = Some(error),
-        }
-    }
-
-    fn update_from_binary(&mut self) {
-        match decode_binary_text(&self.binary_text, self.width, self.endian) {
-            Ok(decoded) => {
-                self.signed_text = decoded.signed;
-                self.hex_text = decoded.hex;
-                self.octal_text = decoded.octal;
-                self.error = None;
-            }
-            Err(error) => self.error = Some(error),
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum IntegerWidth {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum IntegerWidth {
     Bits8,
     Bits16,
     Bits32,
@@ -187,7 +10,7 @@ enum IntegerWidth {
 }
 
 impl IntegerWidth {
-    const ALL: [Self; 5] = [
+    pub const ALL: [Self; 5] = [
         Self::Bits8,
         Self::Bits16,
         Self::Bits32,
@@ -195,7 +18,7 @@ impl IntegerWidth {
         Self::Bits128,
     ];
 
-    fn bits(self) -> u32 {
+    pub fn bits(self) -> u32 {
         match self {
             Self::Bits8 => 8,
             Self::Bits16 => 16,
@@ -205,11 +28,11 @@ impl IntegerWidth {
         }
     }
 
-    fn byte_len(self) -> usize {
+    pub fn byte_len(self) -> usize {
         (self.bits() / 8) as usize
     }
 
-    fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Self::Bits8 => "8-bit",
             Self::Bits16 => "16-bit",
@@ -220,58 +43,30 @@ impl IntegerWidth {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Endian {
-    Big,
-    Little,
+pub struct EncodedTexts {
+    pub hex: String,
+    pub octal: String,
+    pub binary: String,
 }
 
-impl Endian {
-    const ALL: [Self; 2] = [Self::Big, Self::Little];
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Big => "Big-endian",
-            Self::Little => "Little-endian",
+impl EncodedTexts {
+    fn from_bytes(bytes: &[u8]) -> Self {
+        Self {
+            hex: format_hex_bytes(bytes),
+            octal: format_octal_bytes(bytes),
+            binary: format_binary_bytes(bytes),
         }
     }
 }
 
-fn width_picker(ui: &mut Ui, selected_width: &mut IntegerWidth) -> bool {
-    let mut changed = false;
-
-    ui.label("Width");
-    egui::ComboBox::from_id_salt("radix-width")
-        .selected_text(selected_width.label())
-        .show_ui(ui, |ui| {
-            for width in IntegerWidth::ALL {
-                changed |= ui
-                    .selectable_value(selected_width, width, width.label())
-                    .changed();
-            }
-        });
-
-    changed
+pub struct DecodedTexts {
+    pub signed: String,
+    pub hex: String,
+    pub octal: String,
+    pub binary: String,
 }
 
-fn endian_picker(ui: &mut Ui, selected_endian: &mut Endian) -> bool {
-    let mut changed = false;
-
-    ui.label("Byte order");
-    egui::ComboBox::from_id_salt("radix-endian")
-        .selected_text(selected_endian.label())
-        .show_ui(ui, |ui| {
-            for endian in Endian::ALL {
-                changed |= ui
-                    .selectable_value(selected_endian, endian, endian.label())
-                    .changed();
-            }
-        });
-
-    changed
-}
-
-fn encode_signed_text(
+pub fn encode_signed_text(
     signed_text: &str,
     width: IntegerWidth,
     endian: Endian,
@@ -284,7 +79,7 @@ fn encode_signed_text(
     Ok(EncodedTexts::from_bytes(&bytes))
 }
 
-fn decode_hex_text(
+pub fn decode_hex_text(
     hex_text: &str,
     width: IntegerWidth,
     endian: Endian,
@@ -293,7 +88,7 @@ fn decode_hex_text(
     decode_bytes(bytes, width, endian)
 }
 
-fn decode_octal_text(
+pub fn decode_octal_text(
     octal_text: &str,
     width: IntegerWidth,
     endian: Endian,
@@ -302,7 +97,7 @@ fn decode_octal_text(
     decode_bytes(bytes, width, endian)
 }
 
-fn decode_binary_text(
+pub fn decode_binary_text(
     binary_text: &str,
     width: IntegerWidth,
     endian: Endian,
@@ -324,29 +119,6 @@ fn decode_bytes(
         octal: format_octal_bytes(&bytes),
         binary: format_binary_bytes(&bytes),
     })
-}
-
-struct EncodedTexts {
-    hex: String,
-    octal: String,
-    binary: String,
-}
-
-impl EncodedTexts {
-    fn from_bytes(bytes: &[u8]) -> Self {
-        Self {
-            hex: format_hex_bytes(bytes),
-            octal: format_octal_bytes(bytes),
-            binary: format_binary_bytes(bytes),
-        }
-    }
-}
-
-struct DecodedTexts {
-    signed: String,
-    hex: String,
-    octal: String,
-    binary: String,
 }
 
 fn signed_to_bytes(value: i128, width: IntegerWidth, endian: Endian) -> Result<Vec<u8>, String> {

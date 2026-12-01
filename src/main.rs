@@ -1,77 +1,91 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod core;
 mod settings;
-mod tools;
-mod ui;
+mod views;
+
+use std::borrow::Cow;
+
+use gpui_kit::{
+    AppContext as _, AssetSource, Bounds, Result, SharedString, TitlebarOptions, WindowBounds,
+    WindowOptions, point, px, size,
+};
 
 use app::CrabKnifeApp;
+use settings::Settings;
 
-#[cfg(not(target_arch = "wasm32"))]
-fn main() -> eframe::Result {
-    use eframe::egui::ViewportBuilder;
+gpui_kit::assets::icon_assets!(
+    ExtraIcons,
+    [
+        Regex, FileCode, Binary, Hash, Calculator, Sigma, KeyRound, QrCode
+    ]
+);
 
-    let settings = settings::Settings::load();
+struct AppAssets;
 
-    let mut viewport = ViewportBuilder::default()
-        .with_title("CrabKnife")
-        .with_min_inner_size([920.0, 620.0]);
-
-    if let Some([w, h]) = settings.window_size() {
-        viewport = viewport.with_inner_size([w, h]);
-    } else {
-        viewport = viewport.with_inner_size([1180.0, 760.0]);
+impl AssetSource for AppAssets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some(bytes) = ExtraIcons.load(path)? {
+            return Ok(Some(bytes));
+        }
+        gpui_kit::assets::Assets.load(path)
     }
-    if let Some([x, y]) = settings.window_position() {
-        viewport = viewport.with_position([x, y]);
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut paths = gpui_kit::assets::Assets.list(path)?;
+        paths.extend(ExtraIcons.list(path)?);
+        paths.sort();
+        paths.dedup();
+        Ok(paths)
     }
-
-    let options = eframe::NativeOptions {
-        viewport,
-        ..Default::default()
-    };
-
-    eframe::run_native(
-        "CrabKnife",
-        options,
-        Box::new(|cc| Ok(Box::new(CrabKnifeApp::new(cc, settings)))),
-    )
 }
 
-#[cfg(target_arch = "wasm32")]
-fn main() {}
+fn main() {
+    let settings = Settings::load();
 
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen::prelude::wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(js_namespace = window, js_name = crabKnifeWasmReady)]
-    fn crab_knife_wasm_ready();
-}
+    gpui_kit::application()
+        .with_assets(AppAssets)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            app::bind_keys(cx);
 
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen::prelude::wasm_bindgen(start)]
-pub async fn start() -> Result<(), wasm_bindgen::JsValue> {
-    use wasm_bindgen::JsCast;
+            let width = settings.window_size().map(|s| s[0]).unwrap_or(1140.0);
+            let height = settings.window_size().map(|s| s[1]).unwrap_or(720.0);
 
-    let document = web_sys::window()
-        .expect("no window")
-        .document()
-        .expect("no document");
-    let canvas = document
-        .get_element_by_id("crab_knife_canvas")
-        .expect("no canvas")
-        .dyn_into::<web_sys::HtmlCanvasElement>()
-        .expect("not a canvas element");
+            let window_bounds = if let Some([x, y]) = settings.window_position() {
+                WindowBounds::Windowed(Bounds::new(
+                    point(px(x), px(y)),
+                    size(px(width), px(height)),
+                ))
+            } else {
+                WindowBounds::centered(None, size(px(width), px(height)), cx)
+            };
 
-    let settings = settings::Settings::load();
-    let web_options = eframe::WebOptions::default();
-    eframe::WebRunner::new()
-        .start(
-            canvas,
-            web_options,
-            Box::new(|cc| Ok(Box::new(CrabKnifeApp::new(cc, settings)))),
-        )
-        .await?;
-    crab_knife_wasm_ready();
-    Ok(())
+            let options = WindowOptions {
+                window_bounds: Some(window_bounds),
+                window_min_size: Some(size(px(900.0), px(600.0))),
+                titlebar: Some(TitlebarOptions {
+                    title: None,
+                    appears_transparent: true,
+                    traffic_light_position: Some(point(px(14.0), px(14.0))),
+                }),
+                ..Default::default()
+            };
+
+            let initial_settings = settings.clone();
+            let (_window_handle, app_entity) = gpui_kit::open_window(options, cx, |window, cx| {
+                let entity = cx.new(|cx| CrabKnifeApp::new(initial_settings, window, cx));
+                let entity_for_close = entity.clone();
+                window.on_window_should_close(cx, move |window, cx| {
+                    entity_for_close.read(cx).save_window_geometry(window, cx);
+                    true
+                });
+                entity
+            })
+            .expect("failed to open CrabKnife window");
+
+            let _ = app_entity;
+            cx.activate(true);
+        });
 }

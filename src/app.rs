@@ -1,25 +1,38 @@
-use std::sync::Arc;
-
-use eframe::egui::{
-    self, Align, CentralPanel, Color32, Context, FontDefinitions, FontFamily, FontId, Frame,
-    Layout, Margin, Panel, RichText, TextStyle, Ui, Vec2,
+use gpui_kit::assets::IconName as AssetIcon;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, h_flex, v_flex};
+use gpui_kit::{
+    App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
+    IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div,
+    prelude::FluentBuilder as _, px,
 };
 
-use crate::settings::Settings;
-use crate::tools::base64::Base64Tool;
-use crate::tools::float::FloatTool;
-use crate::tools::hash::HashTool;
-use crate::tools::hex::HexTool;
-use crate::tools::password::PasswordTool;
-use crate::tools::qr::QrTool;
-use crate::tools::radix::RadixTool;
-use crate::tools::regex::RegexTool;
-use crate::ui::nav_button;
+use crate::settings::{Settings, ThemePreference};
+use crate::views::base64::Base64View;
+use crate::views::float::FloatView;
+use crate::views::hash::HashView;
+use crate::views::hex::HexView;
+use crate::views::password::PasswordView;
+use crate::views::qr::QrView;
+use crate::views::radix::RadixView;
+use crate::views::regex::RegexView;
+use crate::views::settings::SettingsView;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Tool {
-    RegexTester,
-    HexToString,
+actions!(crab_knife, [ToggleQuickSwitch, CloseQuickSwitch]);
+
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("cmd-k", ToggleQuickSwitch, None),
+        KeyBinding::new("ctrl-k", ToggleQuickSwitch, None),
+        KeyBinding::new("escape", CloseQuickSwitch, None),
+    ]);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tool {
+    Regex,
+    Hex,
     Base64,
     Hash,
     Radix,
@@ -29,225 +42,481 @@ pub(crate) enum Tool {
     Settings,
 }
 
-pub(crate) struct CrabKnifeApp {
+impl Tool {
+    pub const NAV_TOOLS: [Self; 8] = [
+        Self::Regex,
+        Self::Hex,
+        Self::Base64,
+        Self::Hash,
+        Self::Radix,
+        Self::Float,
+        Self::Password,
+        Self::QrCode,
+    ];
+
+    pub const ALL: [Self; 9] = [
+        Self::Regex,
+        Self::Hex,
+        Self::Base64,
+        Self::Hash,
+        Self::Radix,
+        Self::Float,
+        Self::Password,
+        Self::QrCode,
+        Self::Settings,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Regex => "Regex",
+            Self::Hex => "Hex",
+            Self::Base64 => "Base64",
+            Self::Hash => "Hash",
+            Self::Radix => "Radix",
+            Self::Float => "Float",
+            Self::Password => "Password",
+            Self::QrCode => "QR Code",
+            Self::Settings => "Settings",
+        }
+    }
+
+    pub fn keywords(self) -> &'static str {
+        match self {
+            Self::Regex => "regex regular expression pattern match",
+            Self::Hex => "hex hexadecimal string decode utf8 gbk",
+            Self::Base64 => "base64 encode decode",
+            Self::Hash => "hash checksum md5 sha1 sha256 sha512 blake3 crc32",
+            Self::Radix => "radix converter decimal binary octal hex integer",
+            Self::Float => "float ieee754 binary16 binary32 binary64",
+            Self::Password => "password generator random",
+            Self::QrCode => "qr code qrcode png",
+            Self::Settings => "settings preferences font theme",
+        }
+    }
+
+    pub fn icon(self) -> AssetIcon {
+        match self {
+            Self::Regex => AssetIcon::Regex,
+            Self::Hex => AssetIcon::FileCode,
+            Self::Base64 => AssetIcon::Binary,
+            Self::Hash => AssetIcon::Hash,
+            Self::Radix => AssetIcon::Calculator,
+            Self::Float => AssetIcon::Sigma,
+            Self::Password => AssetIcon::KeyRound,
+            Self::QrCode => AssetIcon::QrCode,
+            Self::Settings => AssetIcon::Settings,
+        }
+    }
+}
+
+pub struct CrabKnifeApp {
+    focus_handle: FocusHandle,
     active_tool: Tool,
-    regex: RegexTool,
-    hex: HexTool,
-    base64: Base64Tool,
-    hash: HashTool,
-    radix: RadixTool,
-    float: FloatTool,
-    password: PasswordTool,
-    qr: QrTool,
-    settings: Settings,
-    font_needs_update: bool,
+    quick_switch_open: bool,
+    quick_switch_input: Entity<InputState>,
+    regex: Entity<RegexView>,
+    hex: Entity<HexView>,
+    base64: Entity<Base64View>,
+    hash: Entity<HashView>,
+    radix: Entity<RadixView>,
+    float: Entity<FloatView>,
+    password: Entity<PasswordView>,
+    qr: Entity<QrView>,
+    settings: Entity<SettingsView>,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl CrabKnifeApp {
-    pub(crate) fn new(cc: &eframe::CreationContext<'_>, settings: Settings) -> Self {
-        let app = Self {
-            active_tool: Tool::RegexTester,
-            regex: RegexTool::default(),
-            hex: HexTool::default(),
-            base64: Base64Tool::default(),
-            hash: HashTool::default(),
-            radix: RadixTool::default(),
-            float: FloatTool::default(),
-            password: PasswordTool::default(),
-            qr: QrTool::default(),
-            settings,
-            font_needs_update: true,
+    pub fn new(settings: Settings, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        settings.apply_to_theme(Some(window), cx);
+
+        let quick_switch_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Jump to tool..."));
+
+        let sub = cx.subscribe_in(
+            &quick_switch_input,
+            window,
+            |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => cx.notify(),
+                InputEvent::PressEnter { .. } => {
+                    if let Some(tool) = this.filtered_tools(cx).into_iter().next() {
+                        this.select_tool(tool, window, cx);
+                    }
+                }
+                _ => {}
+            },
+        );
+
+        let regex = cx.new(|cx| RegexView::new(window, cx));
+        let hex = cx.new(|cx| HexView::new(window, cx));
+        let base64 = cx.new(|cx| Base64View::new(window, cx));
+        let hash = cx.new(|cx| HashView::new(window, cx));
+        let radix = cx.new(|cx| RadixView::new(window, cx));
+        let float = cx.new(|cx| FloatView::new(window, cx));
+        let password = cx.new(|cx| PasswordView::new(window, cx));
+        let qr = cx.new(|cx| QrView::new(window, cx));
+        let settings_view = cx.new(|cx| SettingsView::new(settings, window, cx));
+
+        Self {
+            focus_handle: cx.focus_handle(),
+            active_tool: Tool::Regex,
+            quick_switch_open: false,
+            quick_switch_input,
+            regex,
+            hex,
+            base64,
+            hash,
+            radix,
+            float,
+            password,
+            qr,
+            settings: settings_view,
+            _subscriptions: vec![sub],
+        }
+    }
+
+    pub fn save_window_geometry(&self, window: &Window, cx: &App) {
+        let bounds = window.bounds();
+        let mut settings = self.settings.read(cx).settings().clone();
+        settings.set_window_geometry(
+            [f32::from(bounds.origin.x), f32::from(bounds.origin.y)],
+            [f32::from(bounds.size.width), f32::from(bounds.size.height)],
+        );
+        settings.save();
+    }
+
+    fn filtered_tools(&self, cx: &App) -> Vec<Tool> {
+        let query = self
+            .quick_switch_input
+            .read(cx)
+            .value()
+            .trim()
+            .to_lowercase();
+        if query.is_empty() {
+            return Tool::ALL.to_vec();
+        }
+        Tool::ALL
+            .into_iter()
+            .filter(|tool| {
+                tool.label().to_lowercase().contains(&query) || tool.keywords().contains(&query)
+            })
+            .collect()
+    }
+
+    fn open_quick_switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.quick_switch_open = true;
+        self.quick_switch_input
+            .update(cx, |s, cx| s.set_value("", window, cx));
+        let focus = self.quick_switch_input.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    fn close_quick_switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.quick_switch_open {
+            self.quick_switch_open = false;
+            window.focus(&self.focus_handle, cx);
+            cx.notify();
+        }
+    }
+
+    fn select_tool(&mut self, tool: Tool, window: &mut Window, cx: &mut Context<Self>) {
+        self.active_tool = tool;
+        self.quick_switch_open = false;
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let next = if cx.theme().is_dark() {
+            ThemePreference::Light
+        } else {
+            ThemePreference::Dark
         };
-
-        cc.egui_ctx.set_theme(egui::ThemePreference::System);
-        app.apply_font_settings(&cc.egui_ctx);
-        app
+        self.settings
+            .update(cx, |s, cx| s.set_theme(next, window, cx));
+        cx.notify();
     }
 
-    fn apply_font_settings(&self, ctx: &Context) {
-        let mut fonts = FontDefinitions::default();
-        if let Some(font_data) = self.settings.ui_font_data() {
-            fonts
-                .font_data
-                .insert("crab-knife-ui-font".to_owned(), Arc::new(font_data));
-            fonts
-                .families
-                .entry(FontFamily::Proportional)
-                .or_default()
-                .insert(0, "crab-knife-ui-font".to_owned());
-        }
-        if let Some(font_data) = self.settings.editor_font_data() {
-            fonts
-                .font_data
-                .insert("crab-knife-editor-font".to_owned(), Arc::new(font_data));
-            fonts
-                .families
-                .entry(FontFamily::Monospace)
-                .or_default()
-                .insert(0, "crab-knife-editor-font".to_owned());
-        }
-        ctx.set_fonts(fonts);
+    fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let is_dark = cx.theme().is_dark();
 
-        let ui_size = self.settings.ui_font_size();
-        let editor_size = self.settings.editor_font_size();
-        let ui_family = self.settings.ui_font_family();
-        let editor_family = self.settings.editor_font_family();
-        ctx.all_styles_mut(|style| {
-            style.text_styles = [
-                (
-                    TextStyle::Heading,
-                    FontId::new(ui_size + 8.0, ui_family.clone()),
+        v_flex()
+            .w(px(196.0))
+            .flex_shrink_0()
+            .h_full()
+            .bg(cx.theme().sidebar)
+            .border_r_1()
+            .border_color(cx.theme().border)
+            .child(
+                // Space for macOS traffic lights + Quick-search pill (`Search... ⌘K`)
+                div()
+                    .px_3()
+                    .pt(if cfg!(target_os = "macos") {
+                        px(42.0)
+                    } else {
+                        px(14.0)
+                    })
+                    .pb_3()
+                    .child(
+                        h_flex()
+                            .id("quick-switch-trigger")
+                            .w_full()
+                            .h(px(30.0))
+                            .px_2p5()
+                            .rounded(px(6.0))
+                            .border_1()
+                            .border_color(cx.theme().border)
+                            .bg(cx.theme().background.opacity(0.6))
+                            .items_center()
+                            .justify_between()
+                            .hover(|s| s.bg(cx.theme().secondary))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_quick_switch(window, cx);
+                            }))
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(
+                                        Icon::new(AssetIcon::Search)
+                                            .with_size(Size::XSmall)
+                                            .text_color(cx.theme().muted_foreground),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(cx.theme().muted_foreground)
+                                            .child("Search..."),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(if cfg!(target_os = "macos") {
+                                        "⌘K"
+                                    } else {
+                                        "Ctrl+K"
+                                    }),
+                            ),
+                    ),
+            )
+            .child(
+                // 8 flat tool items
+                v_flex().flex_1().px_2().py_1().gap_0p5().children(
+                    Tool::NAV_TOOLS.into_iter().map(|tool| {
+                        let active = self.active_tool == tool;
+                        h_flex()
+                            .id(("nav-tool", tool as usize))
+                            .w_full()
+                            .h(px(32.0))
+                            .px_2p5()
+                            .gap_2p5()
+                            .rounded(px(6.0))
+                            .items_center()
+                            .relative()
+                            .when(active, |s| {
+                                s.bg(cx.theme().sidebar_accent)
+                                    .text_color(cx.theme().sidebar_accent_foreground)
+                            })
+                            .when(!active, |s| {
+                                s.text_color(cx.theme().muted_foreground).hover(|h| {
+                                    h.bg(cx.theme().sidebar_accent.opacity(0.5))
+                                        .text_color(cx.theme().foreground)
+                                })
+                            })
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.select_tool(tool, window, cx);
+                            }))
+                            .when(active, |s| {
+                                s.child(
+                                    div()
+                                        .absolute()
+                                        .left_0()
+                                        .top(px(6.0))
+                                        .bottom(px(6.0))
+                                        .w(px(2.5))
+                                        .rounded_full()
+                                        .bg(cx.theme().primary),
+                                )
+                            })
+                            .child(Icon::new(tool.icon()).with_size(Size::Small))
+                            .child(div().text_sm().child(tool.label()))
+                    }),
                 ),
-                (TextStyle::Body, FontId::new(ui_size, ui_family.clone())),
-                (
-                    TextStyle::Monospace,
-                    FontId::new(editor_size, editor_family.clone()),
-                ),
-                (TextStyle::Button, FontId::new(ui_size, ui_family.clone())),
-                (
-                    TextStyle::Small,
-                    FontId::new((ui_size - 2.0).max(10.0), ui_family.clone()),
-                ),
-            ]
-            .into();
-            style.spacing.item_spacing = Vec2::new(10.0, 8.0);
-        });
-        ctx.style_mut_of(egui::Theme::Dark, |style| {
-            style.visuals.weak_text_color = Some(Color32::from_gray(215));
-            style.visuals.window_fill = Color32::from_gray(14);
-            style.visuals.panel_fill = Color32::from_gray(14);
-            style.visuals.extreme_bg_color = Color32::from_gray(2);
-            style.visuals.text_edit_bg_color = Some(Color32::from_gray(4));
-        });
+            )
+            .child(
+                // Bottom utility icon row: Settings + Theme Toggle
+                h_flex()
+                    .h(px(40.0))
+                    .px_3()
+                    .items_center()
+                    .justify_between()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .child(
+                        div()
+                            .id("sidebar-settings-btn")
+                            .p_1p5()
+                            .rounded(px(6.0))
+                            .when(self.active_tool == Tool::Settings, |s| {
+                                s.bg(cx.theme().sidebar_accent)
+                                    .text_color(cx.theme().foreground)
+                            })
+                            .when(self.active_tool != Tool::Settings, |s| {
+                                s.text_color(cx.theme().muted_foreground).hover(|h| {
+                                    h.bg(cx.theme().sidebar_accent.opacity(0.6))
+                                        .text_color(cx.theme().foreground)
+                                })
+                            })
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.select_tool(Tool::Settings, window, cx);
+                            }))
+                            .child(Icon::new(AssetIcon::Settings).with_size(Size::Small)),
+                    )
+                    .child(
+                        div()
+                            .id("sidebar-theme-btn")
+                            .p_1p5()
+                            .rounded(px(6.0))
+                            .text_color(cx.theme().muted_foreground)
+                            .hover(|h| {
+                                h.bg(cx.theme().sidebar_accent.opacity(0.6))
+                                    .text_color(cx.theme().foreground)
+                            })
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_theme(window, cx);
+                            }))
+                            .child(
+                                Icon::new(if is_dark {
+                                    AssetIcon::Sun
+                                } else {
+                                    AssetIcon::Moon
+                                })
+                                .with_size(Size::Small),
+                            ),
+                    ),
+            )
     }
 
-    fn show_sidebar(&mut self, ui: &mut Ui) {
-        ui.add_space(8.0);
-        ui.heading("CrabKnife");
-        ui.label(RichText::new("Developer tools").color(ui.visuals().weak_text_color()));
-        ui.add_space(18.0);
+    fn render_quick_switch_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let tools = self.filtered_tools(cx);
 
-        nav_button(
-            ui,
-            &mut self.active_tool,
-            Tool::RegexTester,
-            ".*",
-            "Regex Tester",
-        );
-        nav_button(
-            ui,
-            &mut self.active_tool,
-            Tool::HexToString,
-            "0x",
-            "Hex to String",
-        );
-        nav_button(ui, &mut self.active_tool, Tool::Base64, "64", "Base64");
-        nav_button(
-            ui,
-            &mut self.active_tool,
-            Tool::Hash,
-            "#",
-            "Hash / Checksum",
-        );
-        nav_button(
-            ui,
-            &mut self.active_tool,
-            Tool::Radix,
-            "±2",
-            "Radix Converter",
-        );
-        nav_button(
-            ui,
-            &mut self.active_tool,
-            Tool::Float,
-            "f",
-            "Float Converter",
-        );
-        nav_button(
-            ui,
-            &mut self.active_tool,
-            Tool::Password,
-            "**",
-            "Password Generator",
-        );
-        nav_button(ui, &mut self.active_tool, Tool::QrCode, "QR", "QR Code");
-
-        ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-            nav_button(ui, &mut self.active_tool, Tool::Settings, "⚙", "Settings");
-        });
-    }
-
-    fn show_header(&self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            ui.heading(match self.active_tool {
-                Tool::RegexTester => "Regex Tester",
-                Tool::HexToString => "Hex to String",
-                Tool::Base64 => "Base64",
-                Tool::Hash => "Hash",
-                Tool::Radix => "Radix Converter",
-                Tool::Float => "Float Converter",
-                Tool::Password => "Password Generator",
-                Tool::QrCode => "QR Code",
-                Tool::Settings => "Settings",
-            });
-        });
+        div()
+            .id("quick-switch-backdrop")
+            .absolute()
+            .inset_0()
+            .bg(gpui_kit::black().opacity(0.45))
+            .flex()
+            .justify_center()
+            .pt(px(80.0))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.close_quick_switch(window, cx);
+            }))
+            .child(
+                v_flex()
+                    .id("quick-switch-dialog")
+                    .w(px(420.0))
+                    .max_h(px(380.0))
+                    .rounded(px(10.0))
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().popover)
+                    .overflow_hidden()
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(
+                        h_flex()
+                            .px_3()
+                            .h(px(42.0))
+                            .gap_2()
+                            .items_center()
+                            .border_b_1()
+                            .border_color(cx.theme().border)
+                            .child(
+                                Icon::new(AssetIcon::Search)
+                                    .with_size(Size::Small)
+                                    .text_color(cx.theme().muted_foreground),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .child(Input::new(&self.quick_switch_input).appearance(false)),
+                            ),
+                    )
+                    .child(
+                        v_flex()
+                            .p_1p5()
+                            .gap_0p5()
+                            .children(tools.into_iter().map(|tool| {
+                                let label: SharedString = tool.label().into();
+                                h_flex()
+                                    .id(("qs-item", tool as usize))
+                                    .px_2p5()
+                                    .h(px(34.0))
+                                    .gap_2p5()
+                                    .rounded(px(6.0))
+                                    .items_center()
+                                    .text_color(cx.theme().foreground)
+                                    .hover(|s| s.bg(cx.theme().accent))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.select_tool(tool, window, cx);
+                                    }))
+                                    .child(
+                                        Icon::new(tool.icon())
+                                            .with_size(Size::Small)
+                                            .text_color(cx.theme().muted_foreground),
+                                    )
+                                    .child(div().text_sm().child(label))
+                            })),
+                    ),
+            )
     }
 }
 
-impl eframe::App for CrabKnifeApp {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
-
-        if self.font_needs_update {
-            self.apply_font_settings(&ctx);
-            self.font_needs_update = false;
-        }
-
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let vp = ctx.input(|i| i.viewport().clone());
-            if let (Some(outer), Some(inner)) = (vp.outer_rect, vp.inner_rect) {
-                self.settings
-                    .set_window_geometry([outer.min.x, outer.min.y], inner.size().into());
-            }
-        }
-
-        let style = ctx.global_style();
-
-        Panel::left("tools")
-            .resizable(false)
-            .exact_size(220.0)
-            .frame(Frame::side_top_panel(&style).inner_margin(Margin::same(18)))
-            .show_inside(ui, |ui| self.show_sidebar(ui));
-
-        Panel::top("header")
-            .resizable(false)
-            .exact_size(64.0)
-            .frame(Frame::side_top_panel(&style).inner_margin(Margin::symmetric(22, 12)))
-            .show_inside(ui, |ui| self.show_header(ui));
-
-        CentralPanel::default()
-            .frame(Frame::central_panel(&style).inner_margin(Margin::same(22)))
-            .show_inside(ui, |ui| match self.active_tool {
-                Tool::RegexTester => self.regex.ui(ui),
-                Tool::HexToString => self.hex.ui(ui),
-                Tool::Base64 => self.base64.ui(ui),
-                Tool::Hash => self.hash.ui(ui),
-                Tool::Radix => self.radix.ui(ui),
-                Tool::Float => self.float.ui(ui),
-                Tool::Password => self.password.ui(ui),
-                Tool::QrCode => self.qr.ui(ui),
-                Tool::Settings => {
-                    if self.settings.ui(ui) {
-                        self.font_needs_update = true;
-                        self.settings.save();
-                    }
-                }
-            });
+impl Focusable for CrabKnifeApp {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
     }
+}
 
-    #[cfg(not(target_arch = "wasm32"))]
-    fn on_exit(&mut self) {
-        self.settings.save();
+impl Render for CrabKnifeApp {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = match self.active_tool {
+            Tool::Regex => self.regex.clone().into_any_element(),
+            Tool::Hex => self.hex.clone().into_any_element(),
+            Tool::Base64 => self.base64.clone().into_any_element(),
+            Tool::Hash => self.hash.clone().into_any_element(),
+            Tool::Radix => self.radix.clone().into_any_element(),
+            Tool::Float => self.float.clone().into_any_element(),
+            Tool::Password => self.password.clone().into_any_element(),
+            Tool::QrCode => self.qr.clone().into_any_element(),
+            Tool::Settings => self.settings.clone().into_any_element(),
+        };
+
+        h_flex()
+            .id("crab-knife-root")
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|this, _: &ToggleQuickSwitch, window, cx| {
+                if this.quick_switch_open {
+                    this.close_quick_switch(window, cx);
+                } else {
+                    this.open_quick_switch(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &CloseQuickSwitch, window, cx| {
+                this.close_quick_switch(window, cx);
+            }))
+            .size_full()
+            .relative()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .font_family(cx.theme().font_family.clone())
+            .text_size(cx.theme().font_size)
+            .child(self.render_sidebar(cx))
+            .child(div().flex_1().h_full().min_w(px(0.0)).child(content))
+            .when(self.quick_switch_open, |this| {
+                this.child(self.render_quick_switch_overlay(cx))
+            })
     }
 }

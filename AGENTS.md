@@ -2,7 +2,7 @@
 
 ## Project
 
-This is a Rust desktop app using `eframe`/`egui`. And it also runs on web.
+This is a native desktop developer toolbox written in Rust using `gpui-kit` (`gpui` + `gpui-component`).
 
 ## Commands
 
@@ -14,6 +14,6 @@ This is a Rust desktop app using `eframe`/`egui`. And it also runs on web.
 ## Guidelines
 
 - Keep the UI English-only.
-- Prefer egui native widgets and styling.
-- Keep tools modular in state and rendering code.
+- Prefer `gpui-component` native widgets and theme tokens with a clean, minimalist borderless split-pane layout.
+- Keep pure tool logic in `src/core/` and UI views in `src/views/`.
 - Run `cargo fmt --check`, `cargo check`, and `cargo test` before finishing.

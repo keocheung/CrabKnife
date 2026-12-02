@@ -203,6 +203,8 @@ impl Settings {
                 theme.colors.muted_foreground = rgb(0x8b8b96).into();
                 theme.colors.primary = rgb(0x5b82c4).into();
                 theme.colors.primary_foreground = rgb(0xffffff).into();
+                theme.colors.title_bar = rgb(0x0f0f12).into();
+                theme.colors.title_bar_border = rgb(0x232329).into();
             }
 
             let bg = theme.colors.background;

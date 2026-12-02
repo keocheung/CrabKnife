@@ -15,7 +15,10 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+#[cfg(target_os = "macos")]
 pub const TOP_BAR_HEIGHT: f32 = 58.0;
+#[cfg(not(target_os = "macos"))]
+pub const TOP_BAR_HEIGHT: f32 = 48.0;
 
 /// Unified top bar with a 1px bottom hairline divider (Plan A).
 pub fn top_bar(cx: &App) -> Div {
@@ -24,7 +27,7 @@ pub fn top_bar(cx: &App) -> Div {
         .h(px(TOP_BAR_HEIGHT))
         .flex_shrink_0()
         .px_5()
-        .pt(px(12.0))
+        .when(cfg!(target_os = "macos"), |this| this.pt(px(12.0)))
         .gap_3()
         .items_center()
         .justify_between()

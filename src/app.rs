@@ -1,12 +1,18 @@
+#[cfg(target_os = "linux")]
+use gpui_kit::Decorations;
 use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, h_flex, v_flex};
+#[cfg(not(target_os = "macos"))]
+use gpui_kit::component::{StyledExt as _, TitleBar};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, KeyBinding, Menu, MenuItem, ParentElement as _, Render, SharedString,
+    IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowBounds, actions, div,
     prelude::FluentBuilder as _, px,
 };
+#[cfg(target_os = "macos")]
+use gpui_kit::{Menu, MenuItem};
 
 use crate::settings::{Settings, ThemePreference};
 use crate::views::base64::Base64View;
@@ -27,21 +33,29 @@ actions!(
 pub fn init_app(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
 
-    let mut bindings = vec![
+    #[cfg(target_os = "macos")]
+    let bindings = vec![
         KeyBinding::new("cmd-k", ToggleQuickSwitch, None),
         KeyBinding::new("ctrl-k", ToggleQuickSwitch, None),
         KeyBinding::new("escape", CloseQuickSwitch, None),
+        KeyBinding::new("cmd-q", Quit, None),
+        KeyBinding::new("cmd-w", CloseWindow, None),
+    ];
+
+    #[cfg(not(target_os = "macos"))]
+    let bindings = vec![
+        KeyBinding::new("cmd-k", ToggleQuickSwitch, None),
+        KeyBinding::new("ctrl-k", ToggleQuickSwitch, None),
+        KeyBinding::new("escape", CloseQuickSwitch, None),
+        KeyBinding::new("ctrl-q", Quit, None),
+        KeyBinding::new("ctrl-w", CloseWindow, None),
     ];
 
     #[cfg(target_os = "macos")]
-    {
-        bindings.push(KeyBinding::new("cmd-q", Quit, None));
-        bindings.push(KeyBinding::new("cmd-w", CloseWindow, None));
-        cx.set_menus([
-            Menu::new("CrabKnife").items([MenuItem::action("Quit CrabKnife", Quit)]),
-            Menu::new("Window").items([MenuItem::action("Close Window", CloseWindow)]),
-        ]);
-    }
+    cx.set_menus([
+        Menu::new("CrabKnife").items([MenuItem::action("Quit CrabKnife", Quit)]),
+        Menu::new("Window").items([MenuItem::action("Close Window", CloseWindow)]),
+    ]);
 
     cx.bind_keys(bindings);
 }
@@ -284,12 +298,8 @@ impl CrabKnifeApp {
                 // Space for macOS traffic lights + Quick-search pill (`Search... ⌘K`)
                 div()
                     .px_3()
-                    .pt(if cfg!(target_os = "macos") {
-                        px(42.0)
-                    } else {
-                        px(14.0)
-                    })
-                    .pb_3()
+                    .when(cfg!(target_os = "macos"), |this| this.pt(px(42.0)).pb_3())
+                    .when(!cfg!(target_os = "macos"), |this| this.py(px(9.0)))
                     .child(
                         h_flex()
                             .id("quick-switch-trigger")
@@ -432,6 +442,42 @@ impl CrabKnifeApp {
             )
     }
 
+    #[cfg(not(target_os = "macos"))]
+    fn render_title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        TitleBar::new()
+            .bg(cx.theme().sidebar)
+            .border_color(cx.theme().border)
+            .on_close_window(cx.listener(|this, _, window, cx| {
+                this.save_window_geometry(window, cx);
+                window.remove_window();
+            }))
+            .child(
+                h_flex()
+                    .h_full()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(cx.theme().foreground)
+                            .child("CrabKnife"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("·"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(self.active_tool.label()),
+                    ),
+            )
+    }
+
     fn render_quick_switch_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tools = self.filtered_tools(cx);
 
@@ -512,8 +558,25 @@ impl Focusable for CrabKnifeApp {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
+fn should_render_title_bar(_window: &Window) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        matches!(_window.window_decorations(), Decorations::Client { .. })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
 impl Render for CrabKnifeApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(not(target_os = "macos"))]
+        let show_title_bar = should_render_title_bar(window);
+        #[cfg(target_os = "macos")]
+        let _ = window;
+
         let content = match self.active_tool {
             Tool::Regex => self.regex.clone().into_any_element(),
             Tool::Hex => self.hex.clone().into_any_element(),
@@ -526,7 +589,7 @@ impl Render for CrabKnifeApp {
             Tool::Settings => self.settings.clone().into_any_element(),
         };
 
-        h_flex()
+        let root = v_flex()
             .id("crab-knife-root")
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &ToggleQuickSwitch, window, cx| {
@@ -548,11 +611,21 @@ impl Render for CrabKnifeApp {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .font_family(cx.theme().font_family.clone())
-            .text_size(cx.theme().font_size)
-            .child(self.render_sidebar(cx))
-            .child(div().flex_1().h_full().min_w(px(0.0)).child(content))
-            .when(self.quick_switch_open, |this| {
-                this.child(self.render_quick_switch_overlay(cx))
-            })
+            .text_size(cx.theme().font_size);
+
+        #[cfg(not(target_os = "macos"))]
+        let root = root.when(show_title_bar, |this| this.child(self.render_title_bar(cx)));
+
+        root.child(
+            h_flex()
+                .flex_1()
+                .min_h(px(0.0))
+                .w_full()
+                .child(self.render_sidebar(cx))
+                .child(div().flex_1().h_full().min_w(px(0.0)).child(content)),
+        )
+        .when(self.quick_switch_open, |this| {
+            this.child(self.render_quick_switch_overlay(cx))
+        })
     }
 }

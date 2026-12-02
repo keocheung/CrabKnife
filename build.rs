@@ -12,7 +12,12 @@ fn main() {
 
     let version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.0.0".to_owned());
     let (major, minor, patch, build) = version_numbers(&version);
+    let manifest_dir =
+        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR is not set"));
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR is not set"));
+    let icon_src = manifest_dir.join("assets").join("AppIcon.ico");
+    let icon_dst = out_dir.join("AppIcon.ico");
+    fs::copy(&icon_src, &icon_dst).expect("failed to copy AppIcon.ico to OUT_DIR");
     let rc_path = out_dir.join("version.rc");
     let res_path = out_dir.join("version.res");
 
@@ -20,6 +25,8 @@ fn main() {
         &rc_path,
         format!(
             r#"
+1 ICON "AppIcon.ico"
+
 1 VERSIONINFO
 FILEVERSION {major},{minor},{patch},{build}
 PRODUCTVERSION {major},{minor},{patch},{build}
@@ -54,6 +61,7 @@ END
 
     compile_resource(&target, &rc_path, &res_path);
     println!("cargo:rerun-if-changed=Cargo.toml");
+    println!("cargo:rerun-if-changed=assets/AppIcon.ico");
 }
 
 fn version_numbers(version: &str) -> (u16, u16, u16, u16) {

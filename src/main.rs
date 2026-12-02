@@ -85,7 +85,7 @@ fn open_main_window(cx: &mut App) {
         display_id,
         window_min_size: Some(size(px(900.0), px(600.0))),
         titlebar: Some(TitlebarOptions {
-            title: None,
+            title: Some("CrabKnife".into()),
             appears_transparent: true,
             traffic_light_position: Some(point(px(14.0), px(14.0))),
         }),

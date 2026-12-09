@@ -120,7 +120,7 @@ impl RegexView {
             self.dot_matches_new_line,
         ) {
             Ok(regex) => {
-                self.matches = collect_matches(Some(&regex), &text);
+                self.matches = collect_matches(regex.as_ref(), &text);
                 self.error = None;
             }
             Err(error) => {

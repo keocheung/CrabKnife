@@ -43,12 +43,17 @@ pub fn compile_regex(
     case_insensitive: bool,
     multi_line: bool,
     dot_matches_new_line: bool,
-) -> Result<Regex, String> {
+) -> Result<Option<Regex>, String> {
+    if pattern.is_empty() {
+        return Ok(None);
+    }
+
     RegexBuilder::new(pattern)
         .case_insensitive(case_insensitive)
         .multi_line(multi_line)
         .dot_matches_new_line(dot_matches_new_line)
         .build()
+        .map(Some)
         .map_err(|error| error.to_string())
 }
 
@@ -383,10 +388,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn empty_pattern_does_not_match() {
+        let regex = compile_regex("", false, true, false).unwrap();
+        assert!(regex.is_none());
+        assert!(collect_matches(regex.as_ref(), "some test text").is_empty());
+        assert!(collect_matches(regex.as_ref(), "").is_empty());
+    }
+
+    #[test]
+    fn nonempty_patterns_can_match_spaces_and_zero_width_positions() {
+        let space = compile_regex(" ", false, false, false).unwrap();
+        let matches = collect_matches(space.as_ref(), "a b");
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].text, " ");
+
+        let anchor = compile_regex("^", false, false, false).unwrap();
+        let matches = collect_matches(anchor.as_ref(), "a b");
+        assert_eq!(matches.len(), 1);
+        assert_eq!((matches[0].start, matches[0].end), (0, 0));
+    }
+
+    #[test]
     fn collects_matches_and_groups() {
         let regex = compile_regex(r"\b(\w+)@\w+\.\w+\b", false, true, false).unwrap();
         let text = "Send logs to dev@example.com and security@example.org.\nInvalid: dev@local";
-        let matches = collect_matches(Some(&regex), text);
+        let matches = collect_matches(regex.as_ref(), text);
         assert_eq!(matches.len(), 2);
         assert_eq!(matches[0].text, "dev@example.com");
         assert_eq!(matches[0].groups[0].text, "dev");
@@ -398,7 +424,7 @@ mod tests {
     fn computes_non_overlapping_highlights() {
         let regex = compile_regex(r"\b(\w+)@\w+\.\w+\b", false, true, false).unwrap();
         let text = "to dev@example.com!";
-        let matches = collect_matches(Some(&regex), text);
+        let matches = collect_matches(regex.as_ref(), text);
         let highlights = compute_match_highlights(text.len(), &matches);
         assert_eq!(
             highlights,
